@@ -1,0 +1,5 @@
+[
+  "test_ranking.py::test_bayesian_beats_low_sample_fluke",
+  "test_ranking.py::test_fast_delivery_and_best_discounts",
+  "test_ranking.py::test_min_max_budget_range"
+]

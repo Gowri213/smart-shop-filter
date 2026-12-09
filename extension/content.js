@@ -100,20 +100,53 @@
     return map;
   }
 
+  function extractAmazonTitle(card, text) {
+    const titleEl = card.querySelector(
+      "h2 span, h2 a span, h2, .p13n-sc-truncate, .octopus-pc-asin-title"
+    );
+    if (titleEl && titleEl.textContent.trim().length > 2) {
+      return titleEl.textContent.trim();
+    }
+    const linkEl = card.querySelector('a[title], a[href*="/dp/"]');
+    if (linkEl) {
+      const attrTitle = linkEl.getAttribute("title");
+      if (attrTitle && attrTitle.trim().length > 3) return attrTitle.trim();
+      const linkText = linkEl.textContent.trim();
+      if (linkText.length > 5 && !/^(₹|\$|see options)/i.test(linkText)) return linkText;
+    }
+    const img = card.querySelector("img[alt]");
+    if (img && img.alt && img.alt.trim().length > 5) return img.alt.trim();
+    return "";
+  }
+
   function extractProducts(includeUnpriced = false) {
     updateCurrencyLabels();
     const items = [];
 
     if (isAmazon) {
-      const cards = document.querySelectorAll(
-        'div[data-component-type="s-search-result"], div.s-result-item[data-asin]'
+      let cards = Array.from(
+        document.querySelectorAll(
+          'div[data-component-type="s-search-result"], div.s-result-item[data-asin]'
+        )
       );
+      if (cards.length < 3) {
+        cards = Array.from(
+          document.querySelectorAll(
+            'div[data-asin]:not([data-asin=""]), div.zg-grid-general-faceout, div.octopus-pc-item'
+          )
+        );
+      }
+
       cards.forEach((card, idx) => {
+        if (card.closest("[data-cb-id]")) return;
         const asin = card.getAttribute("data-asin");
-        if (!asin) return;
+        const isBrowseCard =
+          card.classList.contains("zg-grid-general-faceout") ||
+          card.classList.contains("octopus-pc-item");
+        if (!asin && !isBrowseCard) return;
 
         const text = card.innerText || "";
-        const titleEl = card.querySelector("h2 span, h2 a span, h2");
+        const titleText = extractAmazonTitle(card, text);
         const priceOffscreen = card.querySelector(".a-price .a-offscreen");
         const priceWhole = card.querySelector(".a-price-whole");
         const sponsored =
@@ -146,12 +179,12 @@
         const { delivery_days, delivery_label } = parseDeliveryInfo(text);
         const discount_percent = parseDiscountPercent(text);
 
-        if (titleEl && (price > 0 || (includeUnpriced && rating > 0))) {
+        if (titleText && (price > 0 || (includeUnpriced && rating > 0))) {
           const uid = `cb-item-${idx}`;
           card.dataset.cbId = uid;
           items.push({
             id: uid,
-            title: titleEl.textContent.trim().slice(0, 80),
+            title: titleText.slice(0, 80),
             price: price > 0 ? price : 1,
             rating,
             review_count,
@@ -175,9 +208,28 @@
         if (innerCards.length > cards.length) cards = innerCards;
       }
 
+      if (cards.length < 3) {
+        const productLinks = Array.from(document.querySelectorAll('a[href*="/p/"]'));
+        const browseCards = [];
+        productLinks.forEach((link) => {
+          let container = link.parentElement;
+          for (let d = 0; d < 4 && container; d++) {
+            const cText = container.innerText || "";
+            const prices = cText.match(/₹\s?[\d,]+/g) || [];
+            if (prices.length >= 1 && prices.length <= 4 && cText.length < 700) {
+              browseCards.push(container);
+              break;
+            }
+            container = container.parentElement;
+          }
+        });
+        if (browseCards.length > cards.length) cards = browseCards;
+      }
+
       const popularReviews = extractFlipkartPopularReviews();
 
       cards.forEach((card, idx) => {
+        if (card.closest("[data-cb-id]")) return;
         const text = card.innerText || "";
         const allPrices = text.match(/₹\s?[\d,]+/g) || [];
         if (allPrices.length > 4) return;
